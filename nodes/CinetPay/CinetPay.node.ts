@@ -273,7 +273,10 @@ export class CinetPay implements INodeType {
 					continue;
 				}
 				// Both constructors hand back an error that is already of their type.
-				if (error instanceof NodeApiError) throw new NodeApiError(this.getNode(), error as unknown as JsonObject);
+				if (error instanceof NodeApiError) {
+					error.context.itemIndex = i;
+					throw new NodeApiError(this.getNode(), error as unknown as JsonObject);
+				}
 				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
 			}
 		}

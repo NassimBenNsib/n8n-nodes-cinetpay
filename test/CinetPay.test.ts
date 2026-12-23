@@ -1,4 +1,4 @@
-import { NodeApiError, NodeOperationError, type IExecuteFunctions } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, type IExecuteFunctions, type JsonObject } from 'n8n-workflow';
 import { describe, expect, it, vi } from 'vitest';
 import { CinetPay } from '../nodes/CinetPay/CinetPay.node';
 
@@ -32,8 +32,15 @@ function run(params: Record<string, unknown>, request: () => Promise<unknown>, {
 	return { result: new CinetPay().execute.call(ctx), http };
 }
 
+const node = { name: 'CinetPay', type: 'n8n-nodes-cinetpay.cinetPay', typeVersion: 1, position: [0, 0] as [number, number], parameters: {} };
+
+// n8n core wraps every failed authenticated request in a NodeApiError around the axios error.
 const httpError = (status: number, data: unknown) => async () => {
-	throw Object.assign(new Error(`Request failed with status code ${status}`), { response: { status, data } });
+	const axiosError = Object.assign(new Error(`Request failed with status code ${status}`), {
+		isAxiosError: true,
+		response: { status, data },
+	});
+	throw new NodeApiError(node, axiosError as unknown as JsonObject);
 };
 
 describe('CinetPay node: create', () => {
@@ -79,6 +86,7 @@ describe('CinetPay node: create', () => {
 		await expect(result).rejects.toThrow(NodeApiError);
 		await expect(result).rejects.toMatchObject({
 			message: 'CinetPay: Token expired (EXPIRED_TOKEN, code 1003)',
+			context: expect.objectContaining({ itemIndex: 0 }),
 			description: expect.stringMatching(/upgrade n8n or create the CinetPay credential again/),
 		});
 	});

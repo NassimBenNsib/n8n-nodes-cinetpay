@@ -1,4 +1,4 @@
-import { NodeApiError, type IWebhookFunctions } from 'n8n-workflow';
+import { NodeApiError, type IWebhookFunctions, type JsonObject } from 'n8n-workflow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CinetPayTrigger } from '../nodes/CinetPayTrigger/CinetPayTrigger.node';
 
@@ -23,8 +23,10 @@ function run(body: unknown, lookup: () => Promise<unknown> = paid, onlySuccessfu
 const notification = { notify_token: 'nt', transaction_id: 'T1', merchant_transaction_id: 'ORDER-1' };
 const paid = async () => ({ code: 100, status: 'SUCCESS', transaction_id: 'T1', merchant_transaction_id: 'ORDER-1' });
 const failed = async () => ({ code: 2010, status: 'FAILED', transaction_id: 'T1', merchant_transaction_id: 'ORDER-1' });
+const node = { name: 'CinetPay Trigger', type: 'n8n-nodes-cinetpay.cinetPayTrigger', typeVersion: 1, position: [0, 0] as [number, number], parameters: {} };
 const httpError = (status: number, data: unknown) => async () => {
-	throw Object.assign(new Error('fail'), { response: { status, data } });
+	const axiosError = Object.assign(new Error('fail'), { isAxiosError: true, response: { status, data } });
+	throw new NodeApiError(node, axiosError as unknown as JsonObject);
 };
 
 function expectIgnored(result: Awaited<ReturnType<typeof run>['result']>) {
@@ -53,7 +55,7 @@ describe('CinetPayTrigger', () => {
 						transaction_id: 'T1',
 						merchant_transaction_id: 'ORDER-1',
 						paid: true,
-						notification: { transaction_id: 'T1', merchant_transaction_id: 'ORDER-1' },
+						notification: { notify_token: 'nt', transaction_id: 'T1', merchant_transaction_id: 'ORDER-1' },
 					},
 				},
 			],
@@ -65,9 +67,27 @@ describe('CinetPayTrigger', () => {
 		expect(data.workflowData?.[0][0].json).toMatchObject({ status: 'FAILED', paid: false });
 	});
 
-	it('does not pass the notify token on to the workflow', async () => {
+	it('passes the notify token on so the workflow can compare it with the one from Create', async () => {
 		const data = await run(notification).result;
-		expect(JSON.stringify(data.workflowData)).not.toContain('notify_token');
+		expect(data.workflowData?.[0][0].json.notification).toMatchObject({ notify_token: 'nt' });
+	});
+
+	it('ignores a notification whose IDs do not match the payment CinetPay returns', async () => {
+		expectIgnored(await run({ ...notification, merchant_transaction_id: 'ORDER-999' }).result);
+		expectIgnored(await run({ transaction_id: 'T1', merchant_transaction_id: 'ORDER-1' }, async () => ({
+			code: 100, status: 'SUCCESS', transaction_id: 'T2', merchant_transaction_id: 'ORDER-1',
+		})).result);
+	});
+
+	it('ignores an oversized ID without calling CinetPay', async () => {
+		const { result, http } = run({ transaction_id: 'x'.repeat(101) });
+		expectIgnored(await result);
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it('explains a token CinetPay still rejects', async () => {
+		const { result } = run(notification, httpError(422, { code: 1002, status: 'INVALID_TOKEN', description: 'Token is invalid' }));
+		await expect(result).rejects.toMatchObject({ message: 'CinetPay: Token is invalid (INVALID_TOKEN, code 1002)' });
 	});
 
 	it('reads a JSON string body', async () => {

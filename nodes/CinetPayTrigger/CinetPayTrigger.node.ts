@@ -24,8 +24,14 @@ function readBody(body: unknown): IDataObject {
 	return typeof body === 'object' && body !== null ? (body as IDataObject) : {};
 }
 
+const MAX_ID_LENGTH = 100;
+
 function idOf(value: unknown): string {
 	return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+}
+
+function sameId(received: string, actual: unknown): boolean {
+	return received === '' || received === idOf(actual);
 }
 
 export class CinetPayTrigger implements INodeType {
@@ -104,6 +110,7 @@ export class CinetPayTrigger implements INodeType {
 		const body = readBody(this.getRequestObject().body);
 		const transactionId = idOf(body.transaction_id);
 		const merchantTransactionId = idOf(body.merchant_transaction_id);
+		if (transactionId.length > MAX_ID_LENGTH || merchantTransactionId.length > MAX_ID_LENGTH) return ignore();
 		let path: string;
 		try {
 			path = paymentPath(transactionId || merchantTransactionId);
@@ -123,10 +130,17 @@ export class CinetPayTrigger implements INodeType {
 			throw new NodeApiError(this.getNode(), { message: (error as Error).message } as JsonObject);
 		}
 
+		// A notification naming IDs of another payment than the one looked up is not genuine.
+		if (!sameId(transactionId, payment.transaction_id) || !sameId(merchantTransactionId, payment.merchant_transaction_id)) {
+			return ignore();
+		}
+
 		const { onlySuccessful = false } = this.getNodeParameter('options', {}) as { onlySuccessful?: boolean };
 		if (onlySuccessful && payment.paid !== true) return ignore();
 
 		const notification: IDataObject = {};
+		const notifyToken = idOf(body.notify_token);
+		if (notifyToken) notification.notify_token = notifyToken;
 		if (transactionId) notification.transaction_id = transactionId;
 		if (merchantTransactionId) notification.merchant_transaction_id = merchantTransactionId;
 		return { workflowData: [this.helpers.returnJsonArray([{ ...payment, notification }])] };

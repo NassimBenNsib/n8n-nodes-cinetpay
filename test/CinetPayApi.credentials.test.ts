@@ -65,6 +65,7 @@ describe('CinetPayApi credential', () => {
 		expect(test.rules).toEqual([
 			expect.objectContaining({ type: 'responseSuccessBody', properties: expect.objectContaining({ key: 'code', value: 1002 }) }),
 			expect.objectContaining({ type: 'responseSuccessBody', properties: expect.objectContaining({ key: 'code', value: 1003 }) }),
+			expect.objectContaining({ type: 'responseSuccessBody', properties: expect.objectContaining({ key: 'code', value: 2011 }) }),
 		]);
 	});
 });

@@ -40,6 +40,10 @@ The node logs in with the key and password and keeps the access token CinetPay r
 
 CinetPay reports an expired token with HTTP **422**, not the usual 401. n8n can renew the token on a 422 from **version 2.40**. On an older n8n the token is never renewed: after about a day every call fails with *"Token expired (EXPIRED_TOKEN, code 1003)"*, and the only fixes are to upgrade n8n or create the credential again.
 
+CinetPay also uses 422 for other refusals, such as invalid parameters. n8n cannot tell them apart, so such a refusal costs one extra login before CinetPay's message is shown. Nothing is created twice: the first attempt was refused.
+
+The credential test logs in, then checks that CinetPay accepts the token and does not refuse your server (`NOT_ALLOWED`).
+
 ## Operations
 
 ### Payment → Create
@@ -80,16 +84,23 @@ Common statuses: `SUCCESS`, `INITIATED`, `PENDING`, `FAILED`, `EXPIRED`, `INSUFF
 2. In **CinetPay → Payment → Create**, paste it into **Notification URL**.
 3. Activate the workflow.
 
-CinetPay's notification is not signed, so the trigger does not trust its content. It takes the transaction ID from the notification and **looks the payment up with your credential**. Only payments of your CinetPay account start the workflow, and the workflow gets the status CinetPay reports at that moment.
+CinetPay's notification is not signed, so the trigger does not trust its content. It takes the transaction ID from the notification and **looks the payment up with your credential**. Only payments of your CinetPay account start the workflow, and the workflow gets the status CinetPay reports at that moment. A notification whose IDs don't match the payment CinetPay returns is ignored.
+
+Use the top-level fields (`status`, `paid`, `transaction_id`, `merchant_transaction_id`): they come from CinetPay. `notification` holds what was received, including `notify_token`.
 
 | Situation | Response to CinetPay | Workflow |
 |---|---|---|
 | Payment found | 200 | Runs with the payment, `paid`, and `notification` (the IDs received) |
-| No usable transaction ID, or CinetPay does not know the payment | 200 | Does not run |
+| No usable transaction ID (missing, or over 100 characters), or CinetPay does not know the payment | 200 | Does not run |
+| The notification's IDs don't match the payment CinetPay returns | 200 | Does not run |
 | CinetPay unreachable, erroring, or the token is rejected | 500 | Does not run; n8n records a failed execution |
 | **Only Successful Payments** is on and the payment is not `SUCCESS` | 200 | Does not run |
 
-CinetPay may notify more than once for the same payment (for example *pending*, then *success*). To act only once, turn on **Only Successful Payments** and add n8n's **Remove Duplicates** node on `transaction_id`. Before you ship an order, check `merchant_transaction_id` against your own records.
+Anyone who knows a payment's ID can post a notification for it again. The trigger then reports that real payment again, so make your workflow act only once per payment:
+
+1. **Check the notify token.** Payment → Create returns a `notify_token`; store it with your order. In the triggered workflow, compare `notification.notify_token` with the stored one and stop if they differ. A replayed notification without the right token is then ignored.
+2. **Act once.** Mark the order as paid, and skip orders already marked. CinetPay may also notify more than once for the same payment (for example *pending*, then *success*). **Only Successful Payments** helps here, and so does n8n's **Remove Duplicates** node on `transaction_id`, while its history is kept.
+3. Before you ship, check `merchant_transaction_id` (top level) against your own records.
 
 ## Testing
 

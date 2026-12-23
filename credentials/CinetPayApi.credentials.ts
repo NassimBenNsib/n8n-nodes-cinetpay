@@ -94,7 +94,8 @@ export class CinetPayApi implements ICredentialType {
 
 	// A failed login already fails the test inside preAuthentication. The lookup of
 	// a made-up payment then proves the token is accepted: CinetPay answers it with
-	// NOT_FOUND, and with code 1002/1003 (HTTP 422) when the token is rejected.
+	// NOT_FOUND, with code 1002/1003 (HTTP 422) when the token is rejected, and
+	// with 2011 NOT_ALLOWED when the account refuses this server.
 	test: ICredentialTestRequest = {
 		request: {
 			baseURL: `={{$credentials.environment === "live" ? "${BASE_URLS.live}" : "${BASE_URLS.sandbox}"}}`,
@@ -110,6 +111,14 @@ export class CinetPayApi implements ICredentialType {
 			{
 				type: 'responseSuccessBody',
 				properties: { key: 'code', value: 1003, message: 'CinetPay access token expired, test again' },
+			},
+			{
+				type: 'responseSuccessBody',
+				properties: {
+					key: 'code',
+					value: 2011,
+					message: 'CinetPay refused the request (NOT_ALLOWED): check that your server IP is allowed in CinetPay',
+				},
 			},
 		],
 	};
